@@ -7,17 +7,21 @@ France dataset, built with Streamlit + Plotly.
 ships with the repo as CSV files (`data-archive/table/`), queried
 directly with [DuckDB](https://duckdb.org) -- real SQL including joins
 and window functions, no server and no credentials, so the deployed
-app can never break due to an expired database. If a `DATABASE_URL`
-secret is configured, the app transparently switches to the original
-star-schema Postgres instance instead (see `db.py`).
+app can never break due to an expired database.
+
+**Postgres is opt-in only.** A `DATABASE_URL` secret left over from the
+coursework setup is deliberately ignored unless you also set the
+environment variable `TDF_USE_POSTGRES=1`. This prevents a stale secret
+from silently overriding the CSV backend and crashing the app with a
+SQLAlchemy `OperationalError`.
 
 ## Structure (business-dashboard storyline)
 
 Every analysis page follows the same pattern: **business question →
 headline findings → evidence (interactive, drillable charts) → "So
 what?" implications** for a named stakeholder. All findings are
-computed live from Postgres (`analytics.py`), so the narrative updates
-automatically when the data is reloaded.
+computed live from the bundled CSVs through DuckDB (`analytics.py`), so
+the narrative updates automatically when the data is refreshed.
 
 | Section | Page (`views/`) | Answers | Covers |
 |---|---|---|---|
@@ -49,13 +53,15 @@ the same way in the written report (see docstring at the top of
    pip install -r requirements.txt
    ```
 
-2. Configure the database connection. Copy the example secrets file and
-   fill in your real Supabase connection string:
+2. (Optional) To use the original Postgres instance instead of the
+   bundled CSVs, copy the example secrets, fill in your Supabase
+   connection string, and set `TDF_USE_POSTGRES=1`:
    ```bash
    cp .streamlit/secrets.toml.example .streamlit/secrets.toml
-   # then edit .streamlit/secrets.toml with your real password
+   export TDF_USE_POSTGRES=1
    ```
-   `.streamlit/secrets.toml` is gitignored -- never commit it.
+   `.streamlit/secrets.toml` is gitignored -- never commit it. For the
+   default CSV backend, skip this step entirely -- no secrets needed.
 
 3. Run the app:
    ```bash
@@ -69,22 +75,21 @@ the same way in the written report (see docstring at the top of
    **not** `.streamlit/secrets.toml`) to a GitHub repo.
 2. Go to https://share.streamlit.io, sign in, click "New app", point it
    at the repo and `app.py`.
-3. In the app's "Settings -> Secrets", paste the same key/value you put
-   in your local `secrets.toml`:
-   ```toml
-   DATABASE_URL = "postgresql://postgres.xxxx:[email protected]:5432/postgres"
-   ```
+3. Leave "Settings -> Secrets" **empty**. The app reads the CSVs from
+   the repo and needs no credentials. (An old `DATABASE_URL` secret is
+   harmless now, but deleting it avoids confusion.)
 4. Deploy. Streamlit Cloud will install `requirements.txt` and run
    `app.py` automatically.
 
+**Troubleshooting:** if you see a `sqlalchemy.exc.OperationalError`
+after a redeploy, the running container still has the old code or an
+explicit `TDF_USE_POSTGRES` env var. In Streamlit Cloud, open
+"Manage app -> ⋮ -> Reboot app" (or clear the app cache and redeploy)
+so it picks up the latest commit.
+
 ## Data refresh
 
-If `../Relational Schema/table/*.csv` changes (e.g. the data is
-corrected or extended), re-run:
-```bash
-cd "../Relational Schema"
-python3 load_to_postgres.py
-```
-This drops and recreates all 10 tables from the current CSVs, so the
-dashboard always reflects the latest verified data without any changes
-needed here.
+To update the dashboard, replace the CSVs in `data-archive/table/` and
+push the commit -- Streamlit Cloud redeploys automatically. No database
+reload step is needed. `data-archive/load_to_postgres.py` is kept only
+for the optional Postgres path.

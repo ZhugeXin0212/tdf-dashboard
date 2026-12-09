@@ -17,15 +17,15 @@ teams_sql = """
         c.country_name as team_country_name,
         t.leader_bib,
         lr.rider_name as leader_name,
-        at.rank as best_team_rank,
-        at.aggregate_time,
+        awt.rank as best_team_rank,
+        awt.aggregate_time,
         count(r.bib) as roster_size
     from team t
     left join country c on c.country_code = t.team_country_code
     left join rider lr on lr.bib = t.leader_bib
-    left join award_team at on at.team = t.team
+    left join award_team awt on awt.team = t.team
     left join rider r on r.team = t.team
-    group by t.team, t.team_country_code, c.country_name, t.leader_bib, lr.rider_name, at.rank, at.aggregate_time
+    group by t.team, t.team_country_code, c.country_name, t.leader_bib, lr.rider_name, awt.rank, awt.aggregate_time
     order by t.team
 """
 teams_df = run_query(teams_sql)

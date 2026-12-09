@@ -9,12 +9,16 @@ Two interchangeable backends, selected automatically:
    `data-archive/table/`. DuckDB queries those CSVs directly with real
    SQL -- joins, window functions, everything the Postgres backend
    supports -- with no server, no credentials and no expiry. This is
-   the backend used on Streamlit Community Cloud.
+   ALWAYS the backend used on Streamlit Community Cloud unless the
+   deployer explicitly opts into Postgres (see below).
 
-2. **Supabase Postgres (optional).** If a DATABASE_URL is provided
-   (Streamlit secrets or environment variable), queries run against
-   the original star-schema Postgres instance instead. Kept for
-   parity with the BT5110 coursework setup.
+2. **Supabase Postgres (opt-in only).** Postgres is never selected
+   automatically, even if a DATABASE_URL secret is present. Streamlit
+   Cloud keeps app secrets across redeploys, so a stale coursework
+   DATABASE_URL would otherwise silently override the CSV backend and
+   crash the app when that database becomes unreachable. To use
+   Postgres deliberately, set the environment variable
+   `TDF_USE_POSTGRES=1` AND provide DATABASE_URL via secrets/env.
 
 Both paths expose the same `run_query(sql, params)` contract used by
 `analytics.py` and the views, so switching backends requires no
@@ -32,7 +36,19 @@ import streamlit as st
 TABLE_DIR = Path(__file__).parent / "data-archive" / "table"
 
 
+def _use_postgres() -> bool:
+    """Postgres is opt-in only; a stale DATABASE_URL must never hijack the app."""
+    return os.environ.get("TDF_USE_POSTGRES", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
+
+
 def _database_url() -> str | None:
+    # Ignore DATABASE_URL entirely unless Postgres was explicitly enabled.
+    # This is the fix for the Streamlit Cloud OperationalError: an old
+    # coursework secret was still set, so run_query() kept trying Postgres.
+    if not _use_postgres():
+        return None
     try:
         if "DATABASE_URL" in st.secrets:
             return st.secrets["DATABASE_URL"]
@@ -53,11 +69,16 @@ def _get_duckdb():
         # Table name = CSV stem; exit.csv -> exit_record (the Postgres
         # table name, because EXIT is a reserved word in SQL).
         name = "exit_record" if csv.stem == "exit" else csv.stem
+        # CREATE VIEW cannot take bound parameters in DuckDB ("Unexpected
+        # prepared parameter"), so interpolate the path as a SQL literal.
+        # The path comes from our own repo glob, never from user input.
+        path = str(csv).replace("'", "''")
         con.execute(
             "create view "
             + name
-            + " as select * from read_csv(?, header = true)",
-            [str(csv)],
+            + " as select * from read_csv('"
+            + path
+            + "', header = true)"
         )
     return con
 
@@ -82,11 +103,11 @@ def _get_postgres_engine():
     db_url = _database_url()
     if not db_url:
         st.error(
-            "No data backend available.\n\n"
-            "The bundled CSV backend needs no configuration -- if you are "
-            "seeing this, the `data-archive/table/` directory is missing. "
-            "To use Postgres instead, add DATABASE_URL under Streamlit "
-            "secrets or as an environment variable."
+            "Postgres was explicitly enabled (TDF_USE_POSTGRES=1) but no "
+            "DATABASE_URL was found.\n\n"
+            "Add DATABASE_URL under Streamlit secrets or as an environment "
+            "variable, or unset TDF_USE_POSTGRES to use the bundled CSV "
+            "backend (the default)."
         )
         st.stop()
     return create_engine(db_url, pool_pre_ping=True)
@@ -96,7 +117,8 @@ def _get_postgres_engine():
 def run_query(sql: str, params: dict | None = None) -> pd.DataFrame:
     """Run a read-only SQL query and return a DataFrame.
 
-    Routes to DuckDB-over-CSV by default, or to Postgres when a
+    Routes to DuckDB-over-CSV by default. Postgres is used only when
+    TDF_USE_POSTGRES is explicitly set to a truthy value AND a
     DATABASE_URL is configured. Results are cached for 10 minutes; the
     underlying race data is static, so a short cache is safe and keeps
     the dashboard responsive when users change filters that map to the

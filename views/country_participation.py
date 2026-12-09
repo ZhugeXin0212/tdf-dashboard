@@ -9,6 +9,7 @@ analysis a federation or sponsor needs: does participation convert into
 results?
 """
 
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
@@ -148,7 +149,12 @@ country = st.selectbox("Nation", nat["rider_country"].tolist(), index=0)
 code = nat.loc[nat["rider_country"] == country, "rider_country_code"].iloc[0]
 cr = riders[riders["rider_country_code"] == code].copy()
 cr["Foreign team?"] = cr["team_country_code"] != code
-cr["GC"] = cr.apply(lambda r: f"#{int(r['gc_rank'])}" if r["gc_rank"] == r["gc_rank"] else f"Exit S{int(r['exit_stage'])}", axis=1)
+cr["GC"] = cr.apply(
+    lambda r: f"#{int(r['gc_rank'])}"
+    if pd.notna(r["gc_rank"])
+    else (f"Exit S{int(r['exit_stage'])}" if pd.notna(r["exit_stage"]) else "—"),
+    axis=1,
+)
 
 d1, d2 = st.columns([1.2, 1], gap="medium")
 with d1:
